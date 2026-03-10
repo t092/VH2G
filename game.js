@@ -9,6 +9,19 @@ const VIEWPORT_HEIGHT = 600;
 
 const ENEMY_NAME = 'PinkSkull';
 const ENEMY_SIZE = 64;
+
+const BLUE_DEVIL_NAME = 'BlueDevil';
+const BLUE_DEVIL_SIZE = 64;
+const BLUE_DEVIL_HP_BASE = 500;
+const BLUE_DEVIL_ATTACK_BASE = 50;
+const BLUE_DEVIL_SPEED = 1.5;
+const BLUE_DEVIL_SHOOT_INTERVAL = 60;
+const BLUE_DEVIL_LASER_SPEED = 8;
+const BLUE_DEVIL_LASER_WIDTH = 40;
+const BLUE_DEVIL_LASER_HEIGHT = 10;
+const BLUE_DEVIL_RANGE = 6 * 64;
+const BLUE_DEVIL_EXP = 100;
+const BLUE_DEVIL_UNLOCK_LEVEL = 5;
 const BULLET_SIZE = 12;
 const BULLET_SPEED = 10;
 const SHOOT_INTERVAL = 15;
@@ -40,6 +53,7 @@ const player = {
     shootCooldown: 0,
     exp: 0,
     kills: 0,
+    blueDevilKills: 0,
     invincible: 0
 };
 
@@ -47,8 +61,12 @@ let gameOver = false;
 
 let bullets = [];
 let fireballs = [];
+let lasers = [];
 let enemies = [];
+let blueDevils = [];
 let enemyHpMultiplier = 0;
+let blueDevilHpMultiplier = 0;
+let blueDevilAtkMultiplier = 0;
 
 const camera = {
     x: 0,
@@ -70,6 +88,9 @@ background.src = 'BKG2.jpg';
 
 const enemySprite = new Image();
 enemySprite.src = 'ps1s.png';
+
+const blueDevilSprite = new Image();
+blueDevilSprite.src = 'BlueDevil.png';
 
 const animations = {
     down: { row: 0, frames: 4 },
@@ -167,6 +188,28 @@ function getValidEnemyPosition() {
     };
 }
 
+function getValidBlueDevilPosition() {
+    let attempts = 0;
+    while (attempts < 100) {
+        const x = Math.random() * (MAZE_WIDTH - BLUE_DEVIL_SIZE);
+        const y = Math.random() * (MAZE_HEIGHT - BLUE_DEVIL_SIZE);
+        
+        const dx = (x + BLUE_DEVIL_SIZE/2) - (player.x + SPRITE_SIZE/2);
+        const dy = (y + BLUE_DEVIL_SIZE/2) - (player.y + SPRITE_SIZE/2);
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        
+        if (dist > 300) {
+            return { x, y };
+        }
+        attempts++;
+    }
+    const angle = Math.random() * Math.PI * 2;
+    return {
+        x: player.x + Math.cos(angle) * 400,
+        y: player.y + Math.sin(angle) * 400
+    };
+}
+
 function initEnemies() {
     enemies = [];
     for (let i = 0; i < ENEMY_COUNT; i++) {
@@ -183,6 +226,22 @@ function initEnemies() {
     }
 }
 
+function trySpawnBlueDevil() {
+    if (player.level >= BLUE_DEVIL_UNLOCK_LEVEL && blueDevils.length < 1) {
+        const pos = getValidBlueDevilPosition();
+        blueDevils.push({
+            x: Math.max(0, Math.min(pos.x, MAZE_WIDTH - BLUE_DEVIL_SIZE)),
+            y: Math.max(0, Math.min(pos.y, MAZE_HEIGHT - BLUE_DEVIL_SIZE)),
+            hp: BLUE_DEVIL_HP_BASE + blueDevilHpMultiplier,
+            maxHp: BLUE_DEVIL_HP_BASE + blueDevilHpMultiplier,
+            attack: BLUE_DEVIL_ATTACK_BASE + blueDevilAtkMultiplier,
+            animationFrame: 0,
+            direction: 'down',
+            shootCooldown: Math.random() * BLUE_DEVIL_SHOOT_INTERVAL
+        });
+    }
+}
+
 function respawnEnemy(index) {
     enemies.splice(index, 1);
     player.kills++;
@@ -194,6 +253,9 @@ function respawnEnemy(index) {
         player.maxHp += HP_PER_LEVEL;
         player.hp = player.maxHp;
         enemyHpMultiplier += ENEMY_HP_PER_LEVEL;
+        blueDevilHpMultiplier += 10;
+        blueDevilAtkMultiplier += 10;
+        trySpawnBlueDevil();
     }
     
     if (enemies.length < ENEMY_COUNT) {
@@ -208,6 +270,34 @@ function respawnEnemy(index) {
             shootCooldown: ENEMY_SHOOT_INTERVAL
         });
     }
+}
+
+function respawnBlueDevil(index) {
+    blueDevils.splice(index, 1);
+    player.exp += BLUE_DEVIL_EXP;
+    player.blueDevilKills++;
+    
+    if (player.exp >= EXP_PER_LEVEL) {
+        player.level++;
+        player.exp -= EXP_PER_LEVEL;
+        player.maxHp += HP_PER_LEVEL;
+        player.hp = player.maxHp;
+        enemyHpMultiplier += ENEMY_HP_PER_LEVEL;
+        blueDevilHpMultiplier += 10;
+        blueDevilAtkMultiplier += 10;
+    }
+    
+    const pos = getValidBlueDevilPosition();
+    blueDevils.push({
+        x: Math.max(0, Math.min(pos.x, MAZE_WIDTH - BLUE_DEVIL_SIZE)),
+        y: Math.max(0, Math.min(pos.y, MAZE_HEIGHT - BLUE_DEVIL_SIZE)),
+        hp: BLUE_DEVIL_HP_BASE + blueDevilHpMultiplier,
+        maxHp: BLUE_DEVIL_HP_BASE + blueDevilHpMultiplier,
+        attack: BLUE_DEVIL_ATTACK_BASE + blueDevilAtkMultiplier,
+        animationFrame: 0,
+        direction: 'down',
+        shootCooldown: BLUE_DEVIL_SHOOT_INTERVAL
+    });
 }
 
 function checkCollision(x1, y1, w1, h1, x2, y2, w2, h2) {
@@ -270,6 +360,86 @@ function updateEnemies() {
             enemy.shootCooldown = ENEMY_SHOOT_INTERVAL;
         }
     }
+    
+    for (let i = 0; i < blueDevils.length; i++) {
+        const bd = blueDevils[i];
+        const bdCenterX = bd.x + BLUE_DEVIL_SIZE / 2;
+        const bdCenterY = bd.y + BLUE_DEVIL_SIZE / 2;
+        
+        const dx = playerCenterX - bdCenterX;
+        const dy = playerCenterY - bdCenterY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        
+        const oldX = bd.x;
+        const oldY = bd.y;
+        
+        if (dist > BLUE_DEVIL_RANGE) {
+            if (dist > 0) {
+                bd.x += (dx / dist) * BLUE_DEVIL_SPEED;
+                bd.y += (dy / dist) * BLUE_DEVIL_SPEED;
+            }
+        }
+        
+        bd.x = Math.max(0, Math.min(bd.x, MAZE_WIDTH - BLUE_DEVIL_SIZE));
+        bd.y = Math.max(0, Math.min(bd.y, MAZE_HEIGHT - BLUE_DEVIL_SIZE));
+        
+        const playerRect = { x: player.x + 5, y: player.y + 5, w: SPRITE_SIZE - 10, h: SPRITE_SIZE - 10 };
+        const bdRect = { x: bd.x + 5, y: bd.y + 5, w: BLUE_DEVIL_SIZE - 10, h: BLUE_DEVIL_SIZE - 10 };
+        
+        if (checkCollision(playerRect.x, playerRect.y, playerRect.w, playerRect.h, 
+                          bdRect.x, bdRect.y, bdRect.w, bdRect.h)) {
+            bd.x = oldX;
+            bd.y = oldY;
+        }
+        
+        if (Math.abs(dx) > Math.abs(dy)) {
+            bd.direction = dx > 0 ? 'right' : 'left';
+        } else {
+            bd.direction = dy > 0 ? 'down' : 'up';
+        }
+        
+        bd.animationFrame++;
+        
+        bd.shootCooldown--;
+        if (bd.shootCooldown <= 0 && dist <= BLUE_DEVIL_RANGE && dist > 50) {
+            let laserAngle, laserVx, laserVy;
+            let laserX = bdCenterX;
+            let laserY = bdCenterY;
+            
+            if (bd.direction === 'right') {
+                laserVx = BLUE_DEVIL_LASER_SPEED;
+                laserVy = 0;
+                laserX = bd.x + BLUE_DEVIL_SIZE;
+                laserY = bd.y + BLUE_DEVIL_SIZE / 2;
+            } else if (bd.direction === 'left') {
+                laserVx = -BLUE_DEVIL_LASER_SPEED;
+                laserVy = 0;
+                laserX = bd.x;
+                laserY = bd.y + BLUE_DEVIL_SIZE / 2;
+            } else if (bd.direction === 'up') {
+                laserVx = 0;
+                laserVy = -BLUE_DEVIL_LASER_SPEED;
+                laserX = bd.x + BLUE_DEVIL_SIZE / 2;
+                laserY = bd.y;
+            } else {
+                laserVx = 0;
+                laserVy = BLUE_DEVIL_LASER_SPEED;
+                laserX = bd.x + BLUE_DEVIL_SIZE / 2;
+                laserY = bd.y + BLUE_DEVIL_SIZE;
+            }
+            
+            lasers.push({
+                x: laserX,
+                y: laserY,
+                vx: laserVx,
+                vy: laserVy,
+                damage: bd.attack,
+                life: 150,
+                direction: bd.direction
+            });
+            bd.shootCooldown = BLUE_DEVIL_SHOOT_INTERVAL;
+        }
+    }
 }
 
 function resetGame() {
@@ -285,8 +455,12 @@ function resetGame() {
     player.direction = 'down';
     bullets = [];
     fireballs = [];
+    lasers = [];
     enemies = [];
+    blueDevils = [];
     enemyHpMultiplier = 0;
+    blueDevilHpMultiplier = 0;
+    blueDevilAtkMultiplier = 0;
     gameOver = false;
     initEnemies();
 }
@@ -360,6 +534,23 @@ function update() {
                 break;
             }
         }
+        
+        if (bullets[i]) {
+            for (let j = blueDevils.length - 1; j >= 0; j--) {
+                const bd = blueDevils[j];
+                const bullet = bullets[i];
+                if (bullet &&
+                    bullet.x > bd.x + 10 && bullet.x < bd.x + BLUE_DEVIL_SIZE - 10 &&
+                    bullet.y > bd.y + 10 && bullet.y < bd.y + BLUE_DEVIL_SIZE - 10) {
+                    bd.hp -= player.attack;
+                    bullets.splice(i, 1);
+                    if (bd.hp <= 0) {
+                        respawnBlueDevil(j);
+                    }
+                    break;
+                }
+            }
+        }
     }
     
     for (let i = fireballs.length - 1; i >= 0; i--) {
@@ -388,6 +579,54 @@ function update() {
                 }
             }
             fireballs.splice(i, 1);
+        }
+    }
+    
+    for (let i = lasers.length - 1; i >= 0; i--) {
+        lasers[i].life--;
+        lasers[i].x += lasers[i].vx;
+        lasers[i].y += lasers[i].vy;
+        
+        if (lasers[i].life <= 0 ||
+            lasers[i].x < 0 || lasers[i].x > MAZE_WIDTH || 
+            lasers[i].y < 0 || lasers[i].y > MAZE_HEIGHT) {
+            lasers.splice(i, 1);
+            continue;
+        }
+        
+        const laser = lasers[i];
+        const playerRect = { x: player.x + 10, y: player.y + 10, w: SPRITE_SIZE - 20, h: SPRITE_SIZE - 20 };
+        
+        let laserRect;
+        if (laser.direction === 'left' || laser.direction === 'right') {
+            laserRect = { 
+                x: laser.x - BLUE_DEVIL_LASER_WIDTH / 2, 
+                y: laser.y - BLUE_DEVIL_LASER_HEIGHT / 2, 
+                w: BLUE_DEVIL_LASER_WIDTH, 
+                h: BLUE_DEVIL_LASER_HEIGHT 
+            };
+        } else {
+            laserRect = { 
+                x: laser.x - BLUE_DEVIL_LASER_HEIGHT / 2, 
+                y: laser.y - BLUE_DEVIL_LASER_WIDTH / 2, 
+                w: BLUE_DEVIL_LASER_HEIGHT, 
+                h: BLUE_DEVIL_LASER_WIDTH 
+            };
+        }
+        
+        if (playerRect.x < laserRect.x + laserRect.w &&
+            playerRect.x + playerRect.w > laserRect.x &&
+            playerRect.y < laserRect.y + laserRect.h &&
+            playerRect.y + playerRect.h > laserRect.y) {
+            if (player.invincible <= 0) {
+                player.hp -= laser.damage;
+                player.invincible = 30;
+                
+                if (player.hp <= 0) {
+                    gameOver = true;
+                }
+            }
+            lasers.splice(i, 1);
         }
     }
     
@@ -478,6 +717,51 @@ function draw() {
         }
     }
     
+    for (let bd of blueDevils) {
+        const screenX = bd.x - camera.x;
+        const screenY = bd.y - camera.y;
+        
+        if (screenX + BLUE_DEVIL_SIZE > 0 && screenX < VIEWPORT_WIDTH &&
+            screenY + BLUE_DEVIL_SIZE > 0 && screenY < VIEWPORT_HEIGHT) {
+            
+            let row, frames;
+            if (bd.direction === 'right') {
+                row = 0;
+                frames = 4;
+            } else if (bd.direction === 'left') {
+                row = 1;
+                frames = 4;
+            } else if (bd.direction === 'up') {
+                row = 2;
+                frames = 2;
+            } else {
+                row = 2;
+                frames = [2, 3];
+            }
+            
+            let frame;
+            if (Array.isArray(frames)) {
+                frame = frames[(bd.animationFrame / 15 | 0) % frames.length];
+            } else {
+                frame = (bd.animationFrame / 15 | 0) % frames;
+            }
+            const sourceX = frame * BLUE_DEVIL_SIZE;
+            const sourceY = row * BLUE_DEVIL_SIZE;
+            
+            ctx.drawImage(
+                blueDevilSprite,
+                sourceX, sourceY, BLUE_DEVIL_SIZE, BLUE_DEVIL_SIZE,
+                bd.x, bd.y, BLUE_DEVIL_SIZE, BLUE_DEVIL_SIZE
+            );
+            
+            const hpPercent = bd.hp / bd.maxHp;
+            ctx.fillStyle = '#333';
+            ctx.fillRect(bd.x, bd.y - 10, BLUE_DEVIL_SIZE, 6);
+            ctx.fillStyle = '#00f';
+            ctx.fillRect(bd.x, bd.y - 10, BLUE_DEVIL_SIZE * hpPercent, 6);
+        }
+    }
+    
     for (let fireball of fireballs) {
         const screenX = fireball.x - camera.x;
         const screenY = fireball.y - camera.y;
@@ -499,6 +783,31 @@ function draw() {
             ctx.beginPath();
             ctx.arc(fireball.x, fireball.y, FIREBALL_SIZE * 0.4, 0, Math.PI * 2);
             ctx.fill();
+        }
+    }
+    
+    for (let laser of lasers) {
+        const screenX = laser.x - camera.x;
+        const screenY = laser.y - camera.y;
+        
+        if (screenX > -100 && screenX < VIEWPORT_WIDTH + 100 &&
+            screenY > -100 && screenY < VIEWPORT_HEIGHT + 100) {
+            
+            ctx.save();
+            ctx.translate(laser.x, laser.y);
+            
+            ctx.fillStyle = 'rgba(0, 100, 255, 0.6)';
+            ctx.fillStyle = '#0066ff';
+            ctx.fillRect(-BLUE_DEVIL_LASER_WIDTH / 2, -BLUE_DEVIL_LASER_HEIGHT / 2, BLUE_DEVIL_LASER_WIDTH, BLUE_DEVIL_LASER_HEIGHT);
+            
+            ctx.fillStyle = '#00ccff';
+            if (laser.direction === 'left' || laser.direction === 'right') {
+                ctx.fillRect(-BLUE_DEVIL_LASER_WIDTH / 2 + 2, -BLUE_DEVIL_LASER_HEIGHT / 2 + 2, BLUE_DEVIL_LASER_WIDTH - 4, BLUE_DEVIL_LASER_HEIGHT - 4);
+            } else {
+                ctx.fillRect(-BLUE_DEVIL_LASER_HEIGHT / 2 + 2, -BLUE_DEVIL_LASER_WIDTH / 2 + 2, BLUE_DEVIL_LASER_HEIGHT - 4, BLUE_DEVIL_LASER_WIDTH - 4);
+            }
+            
+            ctx.restore();
         }
     }
     
@@ -576,6 +885,10 @@ function updateInfo() {
     const pinkSkullKills = document.getElementById('pinkSkullKills');
     if (pinkSkullKills) {
         pinkSkullKills.textContent = player.kills;
+    }
+    const blueDevilKills = document.getElementById('blueDevilKills');
+    if (blueDevilKills) {
+        blueDevilKills.textContent = player.blueDevilKills;
     }
 }
 
